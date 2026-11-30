@@ -1,14 +1,29 @@
 import os
 import random
-import asyncio
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message
 
+# --- ЗАГЛУШКА ДЛЯ RENDER (чтобы не было ошибки портов) ---
+class HealthCheckHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+    def log_message(self, format, *args):
+        pass # Отключаем спам в логах
+
+def run_health_server():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), HealthCheckHandler)
+    server.serve_forever()
+
+# --- КОД БОТА ---
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 dp = Dispatcher()
 
-# Список оскорблений (можешь добавить свои)
 INSULTS = [
     "ты ходячая сперма",
     "у тебя жирная жопа олух",
@@ -20,30 +35,28 @@ INSULTS = [
     "ебланище тупое лох."
 ]
 
-# Обработка команды /start
 @dp.message(Command("start"))
 async def start(m: Message):
     await m.answer("Я активирован. Добавьте меня в группу, и я буду отвечать на каждое сообщение.")
 
-# Ловим ВСЕ сообщения в группе
 @dp.message(F.chat.type.in_({"group", "supergroup"}))
 async def insult_everyone(m: Message):
-    # Не отвечаем на команды и на самого себя
     if m.text and m.text.startswith("/"):
         return
     if m.from_user and m.from_user.is_bot:
         return
-        
-    # Выбираем случайное оскорбление
     insult = random.choice(INSULTS)
-    
-    # Отвечаем на сообщение (реплаем)
     await m.reply(insult)
 
-async def main():
+def run_bot():
+    import asyncio
     bot = Bot(token=BOT_TOKEN)
-    print("Бот запущен и ждет сообщений...")
-    await dp.start_polling(bot)
+    asyncio.run(dp.start_polling(bot))
 
+# --- ЗАПУСК ---
 if __name__ == "__main__":
-    asyncio.run(main())
+    # Сначала запускаем заглушку, чтобы Render увидел порт
+    t = threading.Thread(target=run_health_server, daemon=True)
+    t.start()
+    # Затем запускаем бота
+    run_bot()
